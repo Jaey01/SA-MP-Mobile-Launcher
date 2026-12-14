@@ -295,6 +295,15 @@ public class SAMP extends GTASA implements CustomKeyboard.InputListener, HeightP
             String nickname = sp.getString("nickname", "AndroidUser"); 
             if (nickname.length() > 24) nickname = nickname.substring(0, 24);
             
+            // Per-device client serial: generated once, kept across launches
+            // so settings.ini rewrites never reset or share it.
+            String serial = sp.getString("CLIENT_SERIAL", "");
+            if (serial == null || serial.length() < 32) {
+                serial = java.util.UUID.randomUUID().toString().replace("-", "").toUpperCase()
+                        + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+                sp.edit().putString("CLIENT_SERIAL", serial).apply();
+            }
+
             String[] versions = {"0.3.DL-R1", "0.3.7", "0.3.7-R5"};
             int vIdx = spCore.getInt(ctx, "VERSION", 0);
             String version = (vIdx >= 0 && vIdx < versions.length) ? versions[vIdx] : "0.3.DL-R1";
@@ -305,7 +314,8 @@ public class SAMP extends GTASA implements CustomKeyboard.InputListener, HeightP
             sb.append("host=").append(ip).append("\n");
             sb.append("port=").append(port).append("\n");
             sb.append("password=\n");
-            sb.append("version=").append(version).append("\n\n");
+            sb.append("version=").append(version).append("\n");
+            sb.append("serial=").append(serial).append("\n\n");
             
             sb.append("[gui]\n");
             sb.append("androidkeyboard=").append(spCore.getBoolean(ctx, "ANDROID_KEYBOARD") ? "true" : "false").append("\n");

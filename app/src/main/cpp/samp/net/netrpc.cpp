@@ -519,13 +519,11 @@ void ConnectionRejected(RPCParameters *rpcParams)
 	switch (byteRejectReason)
 	{
 	case REJECT_REASON_BAD_VERSION:
-		if (pNetGame && !pNetGame->m_bVersionSwitched) {
+		// DL is locked: a 0.3.DL client never downgrades to 0.3.7, so
+		// DL-only servers always see 0.3.DL-R1. Only 0.3.7 may switch up.
+		if (pNetGame && !pNetGame->m_bVersionSwitched && pNetGame->m_iClientVersion != 4062) {
 			pNetGame->m_bVersionSwitched = true;
-			if (pNetGame->m_iClientVersion == 4062) {
-				pNetGame->m_iClientVersion = 4057;
-				pNetGame->m_szClientVersion = "0.3.7";
-				if (pUI) pUI->chat()->addInfoMessage("Server is not 0.3.DL. Retrying connection as SA-MP 0.3.7...");
-			} else {
+			{
 				pNetGame->m_iClientVersion = 4062;
 				pNetGame->m_szClientVersion = "0.3.DL-R1";
 				if (pUI) pUI->chat()->addInfoMessage("Server is not 0.3.7. Retrying connection as SA-MP 0.3.DL-R1...");

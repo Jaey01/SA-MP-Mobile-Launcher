@@ -13,8 +13,13 @@
 #include "cef/OmpCefGlue.h"
 
 
-//#define AUTH_BS "39FB2DEEDB49ACFB8D4EECE6953D2507988CCCF4410"//main
-#define AUTH_BS "E02262CF28BC542486C558D4BE9EFB716592AFAF8B"
+// Client serial (gpci) is per-device, loaded/generated in CSettings.
+static const char* GetClientSerial()
+{
+	if (pSettings && pSettings->Get().szSerial[0])
+		return pSettings->Get().szSerial;
+	return "0";
+}
 
 extern UI* pUI;
 extern CGame* pGame;
@@ -625,7 +630,8 @@ void CNetGame::Packet_ConnectionSucceeded(Packet *pkt)
 	SetGameState(GAMESTATE_AWAIT_JOIN);
 
 	uint8_t byteNameLen = strlen(GetPlayerPool()->GetLocalPlayerName());
-	uint8_t byteAuthBSLen = strlen(AUTH_BS);
+	const char* szSerial = GetClientSerial();
+	uint8_t byteAuthBSLen = strlen(szSerial);
 	uint8_t byteClientVerLen = strlen(szClientVer);
 
 	RakNet::BitStream bsSend;
@@ -635,7 +641,7 @@ void CNetGame::Packet_ConnectionSucceeded(Packet *pkt)
 	bsSend.Write(GetPlayerPool()->GetLocalPlayerName(), byteNameLen);
 	bsSend.Write(uiChallenge);
 	bsSend.Write(byteAuthBSLen);
-	bsSend.Write(AUTH_BS, byteAuthBSLen);
+	bsSend.Write(szSerial, byteAuthBSLen);
 	bsSend.Write(byteClientVerLen);
 	bsSend.Write(szClientVer, byteClientVerLen);
 

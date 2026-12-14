@@ -3,6 +3,9 @@
 #include "vendor/inih/cpp/INIReader.h"
 
 #include "vendor/SimpleIni/SimpleIni.h"
+#include <cctype>
+#include <ctime>
+#include <random>
 #include "game/game.h"
 
 extern CGame *pGame;
@@ -44,6 +47,32 @@ CSettings::CSettings()
 	m_Settings.szPassword[length] = '\0';
     length = reader.Get("client", "version", "0.3.DL-R1").copy(m_Settings.szVersion, MAX_SETTINGS_STRING);
     m_Settings.szVersion[length] = '\0';
+	length = reader.Get("client", "serial", "").copy(m_Settings.szSerial, 64);
+	m_Settings.szSerial[length] = '\0';
+	{
+		// Per-device client serial (gpci). Generated once and persisted so
+		// every install does not share one hardcoded serial.
+		size_t serialLen = strlen(m_Settings.szSerial);
+		bool serialValid = serialLen >= 32 && serialLen <= 64;
+		for (size_t i = 0; serialValid && i < serialLen; i++)
+			serialValid = std::isxdigit((unsigned char)m_Settings.szSerial[i]) != 0;
+		if (!serialValid) {
+			static const char hex[] = "0123456789ABCDEF";
+			std::mt19937_64 rng((uint64_t)std::random_device{}() ^
+				((uint64_t)time(nullptr) << 32) ^ (uint64_t)getpid());
+			for (int i = 0; i < 40; i++)
+				m_Settings.szSerial[i] = hex[rng() & 0xF];
+			m_Settings.szSerial[40] = '\0';
+			char path[0x7F];
+			snprintf(path, sizeof(path), "%sSAMP/settings.ini", g_pszStorage);
+			CSimpleIniA ini;
+			ini.SetUnicode(false);
+			if (ini.LoadFile(path) >= 0) {
+				ini.SetValue("client", "serial", m_Settings.szSerial);
+				ini.SaveFile(path);
+			}
+		}
+	}
 	m_Settings.iPort = reader.GetInteger("client", "port", 7777);
     m_Settings.bAutoAim = reader.GetBoolean("client", "autoaim", false);
 

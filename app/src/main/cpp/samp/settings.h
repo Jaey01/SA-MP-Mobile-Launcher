@@ -10,6 +10,7 @@ struct stSettings
 	int iPort;
 	char szPassword[MAX_SETTINGS_STRING+1];
     char szVersion[MAX_SETTINGS_STRING+1];
+	char szSerial[64+1];
 
 	// debug
 	bool bDebug;
