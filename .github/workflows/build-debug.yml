@@ -18,6 +18,9 @@ jobs:
         with:
           lfs: true
 
+      - name: Pasang branding
+        run: unzip -o JaeyStore_branding.zip
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -36,10 +39,6 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx4g"
 
-      # Delivery: GitHub artifact + GitHub Release (proven working in
-      # main.yml, Nov 19). The old pixeldrain/tmpfiles step is retired:
-      # pixeldrain now requires API authentication for anonymous uploads and
-      # tmpfiles.org rejects the APK with 413 (115 MB > 100 MB limit).
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -55,4 +54,4 @@ jobs:
           files: |
             app/build/outputs/apk/debug/*.apk
         env:
-          GITHUB_TOKEN: <redacted>
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
