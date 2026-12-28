@@ -1,4 +1,6 @@
 #include <GLES2/gl2.h>
+#include <cstdio>
+#include <cstring>
 #include "../main.h"
 #include "../vendor/shadowhook/patch.h"
 #include "game.h"
@@ -1489,60 +1491,78 @@ int OS_FileRead_hook(void* a1, void* a2, int a3)
     return ret;
 }
 
-// Original RLE function pointer
-void (*orig_RLEDecompress)(uint8_t* dest, size_t destSize, const uint8_t* src, size_t segSize, uint32_t escape) = nullptr;
-void RLEDecompress_hook(uint8_t* dest, size_t destSize, const uint8_t* src, size_t segSize, uint32_t escape)
+// RLEDecompress aman: fungsi asli tidak tahu ukuran data sumber, sehingga bisa
+// membaca melewati ujung buffer (SIGSEGV di CLoadingScreen::LoadSplashes).
+// Di sini pembacaan dibatasi sampai ujung memori yang masih bisa dibaca.
+static uintptr_t RLE_ReadableEnd(const void* ptr)
 {
-    // ตรวจสอบพอยน์เตอร์และค่าพื้นฐานก่อน
-    if (!dest || !src || destSize == 0 || segSize == 0 || dwRLEDecompressSourceSize == 0 || !orig_RLEDecompress)
+    uintptr_t addr = (uintptr_t)ptr;
+#if defined(__aarch64__)
+    addr &= 0x00FFFFFFFFFFFFFFULL; // buang pointer tag
+#endif
+    FILE* maps = fopen("/proc/self/maps", "r");
+    if (!maps) return UINTPTR_MAX;
+
+    uintptr_t end = 0;
+    char line[512];
+    while (fgets(line, sizeof(line), maps))
     {
-        orig_RLEDecompress(dest, destSize, src, segSize, escape);
-        return;
+        unsigned long long lo, hi;
+        char perms[5];
+        if (sscanf(line, "%llx-%llx %4s", &lo, &hi, perms) != 3 || perms[0] != 'r') continue;
+
+        if (end == 0)
+        {
+            if (addr >= lo && addr < hi) end = (uintptr_t)hi;
+        }
+        else if ((uintptr_t)lo == end) end = (uintptr_t)hi; // region bersambung
+        else break;
     }
+    fclose(maps);
+
+    if (end == 0) return UINTPTR_MAX; // tidak ditemukan: jangan batasi
+    return (uintptr_t)ptr + (end - addr);
+}
+
+void (*orig_RLEDecompress)(uint8_t* dest, uint32_t destSize, const uint8_t* src, uint32_t segSize, uint32_t escape) = nullptr;
+void RLEDecompress_hook(uint8_t* dest, uint32_t destSize, const uint8_t* src, uint32_t segSize, uint32_t escape)
+{
+    if (!dest || !src || destSize == 0 || segSize == 0) return;
 
     uint8_t* out = dest;
-    const uint8_t* in = src;
-    const uint8_t* in_end  = src + dwRLEDecompressSourceSize;
-    const uint8_t* out_end = dest + destSize;
+    uint8_t* const out_end = dest + destSize;
+    uintptr_t in = (uintptr_t)src;
+    const uintptr_t in_end = RLE_ReadableEnd(src);
 
     while (out < out_end && in < in_end)
     {
-        if (*in == escape)
+        const uint8_t* p = (const uint8_t*)in;
+        if (*p == escape)
         {
-            if (in + 2 >= in_end) break;                    // ไม่มี count หรือ segment
-            uint8_t count = in[1];
-            if (count == 0) { in += 2; continue; }          // escape literal
-
-            if (in + 2 + segSize > in_end) break;           // ข้อมูลไม่ครบ
-
-            size_t bytes_to_copy = (size_t)count * segSize;
-            if (out + bytes_to_copy > out_end) break;       // ป้องกัน buffer overflow
-
-            const uint8_t* segment = in + 2;
-            for (uint8_t i = 0; i < count; ++i)
+            if (in_end - in < 2) break;
+            uint8_t count = p[1];
+            if (count != 0)
             {
-                memcpy(out, segment, segSize);
-                out += segSize;
+                if (in_end - in - 2 < segSize) break;
+                for (uint8_t i = 0; i < count && (size_t)(out_end - out) >= segSize; ++i)
+                {
+                    memcpy(out, p + 2, segSize);
+                    out += segSize;
+                }
             }
-            in += 2 + segSize;
+            in += (uintptr_t)segSize + 2; // sama seperti fungsi asli
         }
         else
         {
-            if (in + segSize > in_end || out + segSize > out_end) break;
-            memcpy(out, in, segSize);
+            if (in_end - in < segSize || (size_t)(out_end - out) < segSize) break;
+            memcpy(out, p, segSize);
             out += segSize;
             in += segSize;
         }
     }
 
-    // รีเซ็ตทุกครั้ง ป้องกัน reuse ค่าเก่า
-    dwRLEDecompressSourceSize = 0;
-
-    // ถ้ายังเขียนไม่ครบ dest (กรณี rare มาก) ให้ฟังก์ชันเดิมช่วยต่อ
-    if (out < out_end)
-    {
-        orig_RLEDecompress(out, out_end - out, in, segSize, escape);
-    }
+    // data sumber habis lebih dulu: isi sisanya dengan nol
+    if (out < out_end) memset(out, 0, out_end - out);
 }
 
 void (*CGame_Process)();
@@ -1724,6 +1744,7 @@ void InjectHooks()
 void InstallSpecialHooks()
 {
     InjectHooks();
+    CHook::InlineHook("_Z13RLEDecompressPhjPKhjj", &RLEDecompress_hook, &orig_RLEDecompress);
     CHook::Redirect("_ZN5CGame20InitialiseRenderWareEv", &CGame::InitialiseRenderWare);
     CHook::InstallPLT(g_libGTASA + (VER_x32 ? 0x6785FC : 0x84EC20), &StartGameScreen__OnNewGameCheck_hook, &StartGameScreen__OnNewGameCheck);
 
