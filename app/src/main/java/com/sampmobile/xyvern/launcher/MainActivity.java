@@ -70,6 +70,95 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        showLastGameCrash();
+    }
+
+    // Tampilkan penyebab game tertutup terakhir kali (Android 11+).
+    private void showLastGameCrash() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return;
+        new Thread(() -> {
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+                SharedPreferences prefs = getSharedPreferences("crash_report", MODE_PRIVATE);
+                for (android.app.ApplicationExitInfo info : am.getHistoricalProcessExitReasons(null, 0, 10)) {
+                    if (!info.getProcessName().endsWith(":game")) continue;
+                    if (info.getTimestamp() <= prefs.getLong("last", 0)) return;
+                    prefs.edit().putLong("last", info.getTimestamp()).apply();
+
+                    String[] names = {"UNKNOWN", "EXIT_SELF", "SIGNALED", "LOW_MEMORY", "CRASH_JAVA", "CRASH_NATIVE", "ANR"};
+                    int reason = info.getReason();
+                    StringBuilder report = new StringBuilder();
+                    report.append("Alasan: ").append(reason < names.length ? names[reason] : String.valueOf(reason));
+                    report.append("\nStatus/sinyal: ").append(info.getStatus());
+                    report.append("\nInfo: ").append(info.getDescription());
+                    report.append("\n\n== LOG ERROR ==\n").append(readLog(info.getPid()));
+                    report.append("\n== TRACE ==\n").append(readTrace(info));
+
+                    String text = report.toString();
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        new androidx.appcompat.app.AlertDialog.Builder(this)
+                                .setTitle("Game tertutup")
+                                .setMessage(text)
+                                .setPositiveButton("Salin", (d, w) -> {
+                                    android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                                    cb.setPrimaryClip(android.content.ClipData.newPlainText("crash", text));
+                                })
+                                .setNegativeButton("Tutup", null)
+                                .show();
+                    });
+                    return;
+                }
+            } catch (Exception e) {
+                android.util.Log.e("CrashReport", "gagal membaca crash", e);
+            }
+        }).start();
+    }
+
+    private String readLog(int pid) {
+        java.util.ArrayList<String> lines = new java.util.ArrayList<>();
+        try {
+            java.lang.Process p = new ProcessBuilder("logcat", "-d", "-v", "brief", "--pid=" + pid)
+                    .redirectErrorStream(true).start();
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    if (line.startsWith("F/") || line.startsWith("E/") || line.contains("signal")) {
+                        lines.add(line);
+                        if (lines.size() > 60) lines.remove(0);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            return "log tidak terbaca: " + e.getMessage() + "\n";
+        }
+        return lines.isEmpty() ? "(kosong)\n" : android.text.TextUtils.join("\n", lines) + "\n";
+    }
+
+    // Trace Android berupa data biner: ambil bagian teksnya saja.
+    private String readTrace(android.app.ApplicationExitInfo info) {
+        try (java.io.InputStream in = info.getTraceInputStream()) {
+            if (in == null) return "(tidak ada)";
+            StringBuilder out = new StringBuilder();
+            StringBuilder word = new StringBuilder();
+            int c;
+            while ((c = in.read()) != -1 && out.length() < 6000) {
+                if (c >= 32 && c < 127) {
+                    word.append((char) c);
+                } else {
+                    if (word.length() >= 6) out.append(word).append('\n');
+                    word.setLength(0);
+                }
+            }
+            return out.toString();
+        } catch (Exception e) {
+            return "(gagal: " + e.getMessage() + ")";
+        }
+    }
+
     private void initializeLauncherUi() {
         ConfigValidator.validateConfigFiles(this);
 
