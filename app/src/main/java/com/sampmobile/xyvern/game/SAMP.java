@@ -296,10 +296,14 @@ public class SAMP extends GTASA implements CustomKeyboard.InputListener, HeightP
             
             // Per-device client serial: generated once, kept across launches
             // so settings.ini rewrites never reset or share it.
+            // Server SA-MP menolak ("Invalid client connecting") kalau serial (gpci)
+            // bukan bilangan hex kelipatan 1001. Serial lama yang acak diganti.
             String serial = sp.getString("CLIENT_SERIAL", "");
-            if (serial == null || serial.length() < 32) {
-                serial = java.util.UUID.randomUUID().toString().replace("-", "").toUpperCase()
-                        + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+            java.math.BigInteger factor = java.math.BigInteger.valueOf(1001);
+            if (serial == null || !serial.matches("[0-9A-F]{40}")
+                    || new java.math.BigInteger(serial, 16).mod(factor).signum() != 0) {
+                serial = new java.math.BigInteger(149, new java.security.SecureRandom())
+                        .setBit(149).multiply(factor).toString(16).toUpperCase(java.util.Locale.ROOT);
                 sp.edit().putString("CLIENT_SERIAL", serial).apply();
             }
 
